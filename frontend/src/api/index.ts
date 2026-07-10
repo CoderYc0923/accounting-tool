@@ -67,7 +67,7 @@ export const authApi = {
 
 export const transactionApi = {
   parse: (text: string) => api.post('/transactions/parse', { text }),
-  list: (params?: Record<string, string>) => api.get('/transactions', { params }),
+  list: (params?: Record<string, string | number>) => api.get('/transactions', { params }),
   create: (data: Record<string, unknown>) => api.post('/transactions', data),
   update: (id: string, data: Record<string, unknown>) => api.put(`/transactions/${id}`, data),
   delete: (id: string) => api.delete(`/transactions/${id}`),
@@ -96,6 +96,7 @@ export const budgetApi = {
 export const familyApi = {
   my: () => api.get('/families/my'),
   create: (data: { name?: string; monthlyBudget?: number }) => api.post('/families', data),
+  update: (id: string, data: { name: string }) => api.patch(`/families/${id}`, data),
   join: (inviteCode: string) => api.post('/families/join', { inviteCode }),
   members: (id: string) => api.get(`/families/${id}/members`),
   removeMember: (familyId: string, userId: string) =>
@@ -106,8 +107,74 @@ export const familyApi = {
 export const reportApi = {
   dashboard: () => api.get('/reports/dashboard'),
   charts: (period?: string) => api.get('/reports/charts', { params: { period } }),
-  aiReport: (period?: string) => api.get('/reports/ai-report', { params: { period } }),
+  aiReport: (period?: string) =>
+    api.get('/reports/ai-report', { params: { period }, timeout: 45000 }),
   risk: () => api.get('/reports/risk'),
   backup: () => api.post('/reports/backup'),
   backups: () => api.get('/reports/backups'),
+};
+
+export interface PaginatedResponse<T> {
+  total: number;
+  page: number;
+  pageSize: number;
+  data: T[];
+}
+
+export interface ByokProviderStatus {
+  configured: boolean;
+  keyHint: string | null;
+  updatedAt: string | null;
+  guideUrl: string;
+  guideSteps: string[];
+}
+
+export interface AiCredentialsStatus {
+  primaryModel: string;
+  providers: Record<string, ByokProviderStatus>;
+}
+
+export type { ActionResult, ActionType } from '@/composables/useActionResultsFeedback';
+
+export interface ChatResponse {
+  reply: string;
+  sessionId: string;
+  ragAvailable?: boolean;
+  modelUsed?: string;
+  usedFallback?: boolean;
+  actionResults?: import('@/composables/useActionResultsFeedback').ActionResult[];
+  transactionCreated?: {
+    id: string;
+    amount: number;
+    categoryName: string;
+    transactionDate: string;
+    type: 'expense' | 'income';
+  };
+}
+
+export const aiApi = {
+  chat: (data: { message: string; sessionId?: string; stream?: boolean }) =>
+    api.post<ChatResponse>('/ai/chat', data, { timeout: 45000 }),
+  quickChat: (data: { message: string; contextType?: string }) =>
+    api.post<ChatResponse>('/ai/chat/quick', data, { timeout: 45000 }),
+  sessions: (params?: { page?: number; pageSize?: number }) =>
+    api.get<PaginatedResponse<{ id: string; title: string; context_type: string; created_at: string; updated_at: string }>>(
+      '/ai/chat/sessions',
+      { params },
+    ),
+  messages: (sessionId: string, params?: { page?: number; pageSize?: number }) =>
+    api.get<PaginatedResponse<{ id: string; role: string; content: string; created_at: string }>>(
+      `/ai/chat/sessions/${sessionId}/messages`,
+      { params },
+    ),
+  deleteSession: (sessionId: string) => api.delete(`/ai/chat/sessions/${sessionId}`),
+  credentialsStatus: () => api.get<AiCredentialsStatus>('/ai/credentials/status'),
+  saveDeepseekKey: (apiKey: string) => api.put('/ai/credentials/deepseek', { apiKey }),
+  clearDeepseekKey: () => api.delete('/ai/credentials/deepseek'),
+  budgetSuggestions: () => api.post('/ai/budget-suggestions'),
+  applyBudgetSuggestions: (data: {
+    totalAmount?: number;
+    categories?: { categoryName: string; amount: number }[];
+  }) => api.post('/ai/budget-suggestions/apply', data),
+  reindex: () => api.post('/ai/reindex'),
 };

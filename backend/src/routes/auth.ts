@@ -1,3 +1,13 @@
+/**
+
+ * 认证相关 API（挂载于 /api/auth）。
+
+ * 安全模型：传输层 RSA-OAEP 加密密码 → 服务端解密 → bcrypt 哈希比对/存储 → JWT 会话。
+
+ * 明文 password 字段一律拒绝。
+
+ */
+
 import { Router } from 'express';
 
 import bcrypt from 'bcryptjs';
@@ -8,15 +18,29 @@ import { v4 as uuidv4 } from 'uuid';
 
 import prisma from '../config/db.js';
 
+import { env } from '../config/env.js';
+
+import { userProfileSelect } from '../config/userProfile.js';
+
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 
 import {
 
-  getPublicKey,
+  loginBodySchema,
 
-  isPasswordCryptoReady,
+  privacyLockBodySchema,
 
-} from '../services/passwordCryptoService.js';
+  registerBodySchema,
+
+  updateProfileBodySchema,
+
+  verifyLockBodySchema,
+
+} from '../schemas/auth.js';
+
+import { validateBody } from '../schemas/validate.js';
+
+import { getPublicKey, isPasswordCryptoReady } from '../services/passwordCryptoService.js';
 
 import { requireDecryptedPassword } from '../utils/passwordCryptoHttp.js';
 
@@ -25,6 +49,8 @@ import { requireDecryptedPassword } from '../utils/passwordCryptoHttp.js';
 const router = Router();
 
 
+
+/** GET /public-key — 前端登录前拉取 RSA 公钥（Base64 SPKI），无需鉴权 */
 
 router.get('/public-key', (_req, res) => {
 
@@ -40,7 +66,7 @@ router.get('/public-key', (_req, res) => {
 
   } catch {
 
-    res.status(503).json({ message: '密码加密服务未就绪，请配置 RSA 私钥' });
+    return res.status(503).json({ message: '密码加密服务未就绪，请配置 RSA 私钥' });
 
   }
 
@@ -48,7 +74,7 @@ router.get('/public-key', (_req, res) => {
 
 
 
-router.post('/register', async (req, res, next) => {
+router.post('/register', validateBody(registerBodySchema), async (req, res, next) => {
 
   try {
 
@@ -59,12 +85,6 @@ router.post('/register', async (req, res, next) => {
     if (password === null) return;
 
 
-
-    if (!username) {
-
-      return res.status(400).json({ message: '用户名和密码不能为空' });
-
-    }
 
     if (password.length < 6) {
 
@@ -112,21 +132,25 @@ router.post('/register', async (req, res, next) => {
 
 
 
-    const token = jwt.sign({ userId: id }, process.env.JWT_SECRET || 'secret', {
+    const user = await prisma.users.findUnique({
 
-      expiresIn: '30d',
+      where: { id },
 
-    });
-
-
-
-    res.json({
-
-      token,
-
-      user: { id, username, nickname: nickname || username },
+      select: userProfileSelect,
 
     });
+
+    if (!user) {
+
+      return res.status(500).json({ message: '注册失败' });
+
+    }
+
+
+
+    const token = jwt.sign({ userId: id }, env.jwtSecret, { expiresIn: '30d' });
+
+    res.json({ token, user });
 
   } catch (err) {
 
@@ -138,7 +162,7 @@ router.post('/register', async (req, res, next) => {
 
 
 
-router.post('/login', async (req, res, next) => {
+router.post('/login', validateBody(loginBodySchema), async (req, res, next) => {
 
   try {
 
@@ -150,17 +174,11 @@ router.post('/login', async (req, res, next) => {
 
 
 
-    if (!username) {
-
-      return res.status(400).json({ message: '用户名和密码不能为空' });
-
-    }
-
-
-
     const user = await prisma.users.findUnique({
 
       where: { username },
+
+      select: { ...userProfileSelect, password_hash: true },
 
     });
 
@@ -184,21 +202,11 @@ router.post('/login', async (req, res, next) => {
 
 
 
-    const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET || 'secret', {
+    const token = jwt.sign({ userId: user.id }, env.jwtSecret, { expiresIn: '30d' });
 
-      expiresIn: '30d',
+    const { password_hash: _removed, ...profile } = user;
 
-    });
-
-
-
-    res.json({
-
-      token,
-
-      user: { id: user.id, username: user.username, nickname: user.nickname },
-
-    });
+    res.json({ token, user: profile });
 
   } catch (err) {
 
@@ -218,29 +226,11 @@ router.get('/profile', authMiddleware, async (req: AuthRequest, res, next) => {
 
       where: { id: req.userId },
 
-      select: {
-
-        id: true,
-
-        username: true,
-
-        nickname: true,
-
-        avatar: true,
-
-        currency: true,
-
-        monthly_budget: true,
-
-        theme: true,
-
-        privacy_lock_enabled: true,
-
-        ai_model_primary: true,
-
-      },
+      select: userProfileSelect,
 
     });
+
+
 
     if (!user) {
 
@@ -260,11 +250,11 @@ router.get('/profile', authMiddleware, async (req: AuthRequest, res, next) => {
 
 
 
-router.put('/profile', authMiddleware, async (req: AuthRequest, res, next) => {
+router.put('/profile', authMiddleware, validateBody(updateProfileBodySchema), async (req: AuthRequest, res, next) => {
 
   try {
 
-    const { nickname, avatar, currency, monthly_budget, theme, ai_model_primary } = req.body;
+    const { nickname, avatar, currency, monthly_budget, theme, ai_model_primary, ai_always_confirm_record } = req.body;
 
     await prisma.users.update({
 
@@ -284,6 +274,8 @@ router.put('/profile', authMiddleware, async (req: AuthRequest, res, next) => {
 
         ...(ai_model_primary !== undefined && { ai_model_primary }),
 
+        ...(ai_always_confirm_record !== undefined && { ai_always_confirm_record }),
+
       },
 
     });
@@ -300,7 +292,7 @@ router.put('/profile', authMiddleware, async (req: AuthRequest, res, next) => {
 
 
 
-router.post('/privacy-lock', authMiddleware, async (req: AuthRequest, res, next) => {
+router.post('/privacy-lock', authMiddleware, validateBody(privacyLockBodySchema), async (req: AuthRequest, res, next) => {
 
   try {
 
@@ -346,7 +338,7 @@ router.post('/privacy-lock', authMiddleware, async (req: AuthRequest, res, next)
 
 
 
-router.post('/verify-lock', authMiddleware, async (req: AuthRequest, res, next) => {
+router.post('/verify-lock', authMiddleware, validateBody(verifyLockBodySchema), async (req: AuthRequest, res, next) => {
 
   try {
 

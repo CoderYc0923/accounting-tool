@@ -1,3 +1,9 @@
+/**
+ * 密码传输层加解密（RSA-OAEP SHA-256）。
+ * 职责：启动时加载私钥；解密前端提交的 encryptedPassword。
+ * 存储层仍用 bcrypt（见 auth 路由），本模块不持久化明文或密文。
+ */
+import type { KeyObject } from 'crypto';
 import { createPrivateKey, createPublicKey, generateKeyPairSync, privateDecrypt, constants } from 'crypto';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -6,6 +12,7 @@ import { logger } from '../utils/logger.js';
 const MAX_ENCRYPTED_B64_LENGTH = 512;
 
 let privateKeyPem: string | null = null;
+let privateKey: KeyObject | null = null;
 let publicKeyBase64: string | null = null;
 let cryptoReady = false;
 
@@ -21,20 +28,22 @@ function loadPrivateKeyPem(): string {
   throw new Error('RSA private key not configured');
 }
 
+/** 应用启动时调用一次；失败时登录/注册将返回 503 */
 export function initPasswordCrypto(): void {
   try {
     privateKeyPem = loadPrivateKeyPem();
-    const privateKey = createPrivateKey(privateKeyPem);
+    privateKey = createPrivateKey(privateKeyPem);
     const publicKey = createPublicKey(privateKey);
     publicKeyBase64 = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
     cryptoReady = true;
-    logger.info('RSA 密钥已加载');
+    logger.info('RSA key loaded');
   } catch (err) {
     cryptoReady = false;
     privateKeyPem = null;
+    privateKey = null;
     publicKeyBase64 = null;
     const message = err instanceof Error ? err.message : 'unknown error';
-    logger.warn({ err: message }, 'RSA 私钥未配置或无效');
+    logger.warn({ err: message }, 'RSA private key not configured or invalid');
   }
 }
 
@@ -42,6 +51,7 @@ export function isPasswordCryptoReady(): boolean {
   return cryptoReady;
 }
 
+/** 供 GET /public-key 返回，前端 importKey 后加密密码 */
 export function getPublicKey(): string {
   if (!cryptoReady || !publicKeyBase64) {
     throw new Error('CRYPTO_NOT_READY');
@@ -49,8 +59,9 @@ export function getPublicKey(): string {
   return publicKeyBase64;
 }
 
+/** 将 Base64 密文解密为 UTF-8 明文密码 */
 export function decryptPassword(encryptedBase64: string): string {
-  if (!cryptoReady || !privateKeyPem) {
+  if (!cryptoReady || !privateKey) {
     throw new Error('CRYPTO_NOT_READY');
   }
   if (!encryptedBase64 || typeof encryptedBase64 !== 'string') {
@@ -63,7 +74,7 @@ export function decryptPassword(encryptedBase64: string): string {
     const buffer = Buffer.from(encryptedBase64, 'base64');
     const decrypted = privateDecrypt(
       {
-        key: privateKeyPem,
+        key: privateKey,
         padding: constants.RSA_PKCS1_OAEP_PADDING,
         oaepHash: 'sha256',
       },
@@ -75,6 +86,7 @@ export function decryptPassword(encryptedBase64: string): string {
   }
 }
 
+/** 从请求体解析密码：拒绝明文 password，仅接受 encryptedPassword */
 export function resolvePasswordFromBody(body: {
   password?: string;
   encryptedPassword?: string;
@@ -88,11 +100,12 @@ export function resolvePasswordFromBody(body: {
   return decryptPassword(body.encryptedPassword);
 }
 
+/** 开发脚本 generateRsaKeys 使用 */
 export function generateRsaKeyPair(): { privateKey: string; publicKey: string } {
-  const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+  const { publicKey, privateKey: generatedPrivateKey } = generateKeyPairSync('rsa', {
     modulusLength: 2048,
     publicKeyEncoding: { type: 'spki', format: 'pem' },
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
   });
-  return { privateKey, publicKey };
+  return { privateKey: generatedPrivateKey, publicKey };
 }

@@ -1,3 +1,7 @@
+/**
+ * 开发用：生成 RSA 2048 密钥对并写入 backend 目录。
+ * 运行：npm run auth:generate-keys；随后在 .env 配置 RSA_PRIVATE_KEY_PATH。
+ */
 import { writeFileSync } from 'fs';
 import { join } from 'path';
 import { generateRsaKeyPair } from '../services/passwordCryptoService.js';

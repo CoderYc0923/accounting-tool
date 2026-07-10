@@ -1,0 +1,40 @@
+---
+description: 后端 TypeScript 中文注释规范，便于理解请求链路与安全逻辑
+globs: backend/**/*.ts
+alwaysApply: false
+---
+
+# 后端代码注释规范
+
+修改或新增 `backend/**/*.ts` 时 MUST 遵循：
+
+## 语言与范围
+
+- 使用**简体中文**
+- 每个文件顶部：2–4 行说明模块职责、被谁调用、在请求链路中的位置
+- 每个对外路由、导出函数、非显然业务/安全逻辑：简短注释说明**意图与流程**
+- 不要为每行自解释代码加注释（如 `const PORT = 3000`）
+
+## 必须注释的场景
+
+- Express 路由：HTTP 方法、路径、主要流程、常见状态码
+- 安全相关：RSA 传输加密、bcrypt 存储、JWT 鉴权的分工
+- 中间件：挂载顺序、何时生效
+- 跨模块协作：Prisma 查询目的、AI 服务 fallback
+
+## 禁止
+
+- 复述代码：`// 获取用户`
+- 用注释掩盖坏命名
+- 修改逻辑时不同步更新注释
+
+## 示例
+
+```typescript
+/**
+ * POST /api/auth/login
+ * 流程：RSA 解密 encryptedPassword → 查用户 → bcrypt 比对 → 签发 JWT → 返回 profile
+ */
+```
+
+详细规范见 `backend/COMMENTS.md`。

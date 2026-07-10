@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
+import { vantConfirm, showToast } from '@/composables/useVantFeedback';
 import AppHeader from '@/components/AppHeader.vue';
 import { familyApi } from '@/api';
 
@@ -30,7 +31,9 @@ const members = ref<Member[]>([]);
 const stats = ref<Stats | null>(null);
 const showCreate = ref(false);
 const showJoin = ref(false);
+const showRename = ref(false);
 const familyName = ref('');
+const renameName = ref('');
 const inviteCode = ref('');
 
 onMounted(load);
@@ -38,8 +41,17 @@ onMounted(load);
 async function load() {
   const { data } = await familyApi.my();
   families.value = data;
-  if (data.length > 0 && !selectedFamily.value) {
-    selectFamily(data[0]);
+  if (selectedFamily.value) {
+    const updated = data.find((f) => f.id === selectedFamily.value!.id);
+    if (updated) {
+      selectedFamily.value = updated;
+    } else if (data.length > 0) {
+      await selectFamily(data[0]);
+    } else {
+      selectedFamily.value = null;
+    }
+  } else if (data.length > 0) {
+    await selectFamily(data[0]);
   }
 }
 
@@ -54,128 +66,175 @@ async function selectFamily(f: Family) {
 }
 
 async function createFamily() {
+  if (!familyName.value.trim()) {
+    showToast('请输入家庭名称');
+    return;
+  }
   const { data } = await familyApi.create({ name: familyName.value });
   showCreate.value = false;
   familyName.value = '';
   await load();
-  alert(`创建成功！邀请码：${data.inviteCode}`);
+  showToast(`创建成功！邀请码：${data.inviteCode}`);
 }
 
 async function joinFamily() {
+  if (!inviteCode.value.trim()) {
+    showToast('请输入邀请码');
+    return;
+  }
   await familyApi.join(inviteCode.value);
   showJoin.value = false;
   inviteCode.value = '';
+  showToast('加入成功');
   await load();
 }
 
 async function removeMember(userId: string) {
-  if (!selectedFamily.value || !confirm('确定移除该成员？')) return;
-  await familyApi.removeMember(selectedFamily.value.id, userId);
-  await selectFamily(selectedFamily.value);
+  if (!selectedFamily.value) return;
+  try {
+    await vantConfirm({ title: '确认移除', message: '确定移除该成员？' });
+    await familyApi.removeMember(selectedFamily.value.id, userId);
+    showToast('已移除');
+    await selectFamily(selectedFamily.value);
+  } catch {
+    /* cancelled */
+  }
 }
 
-function copyInvite(code: string) {
-  navigator.clipboard.writeText(code);
-  alert('邀请码已复制');
+async function copyInvite(code: string) {
+  await navigator.clipboard.writeText(code);
+  showToast('邀请码已复制');
+}
+
+function openRename() {
+  if (!selectedFamily.value || selectedFamily.value.role !== 'admin') return;
+  renameName.value = selectedFamily.value.name;
+  showRename.value = true;
+}
+
+async function saveRename() {
+  if (!selectedFamily.value) return;
+  const name = renameName.value.trim();
+  if (!name) {
+    showToast('请输入家庭名称');
+    return;
+  }
+  const { data } = await familyApi.update(selectedFamily.value.id, { name });
+  showRename.value = false;
+  selectedFamily.value = { ...selectedFamily.value, name: data.name };
+  const idx = families.value.findIndex((f) => f.id === data.id);
+  if (idx >= 0) families.value[idx] = { ...families.value[idx], name: data.name };
+  showToast('名称已更新');
 }
 </script>
 
 <template>
   <div>
-    <AppHeader title="家庭群组" />
+    <AppHeader title="家庭群组" show-back />
     <div class="page-container !pt-2">
       <div class="flex gap-2 mb-4">
-        <button class="btn-primary flex-1 text-sm" @click="showCreate = true">创建家庭</button>
-        <button class="btn-outline flex-1 text-sm" @click="showJoin = true">加入家庭</button>
+        <van-button type="primary" block @click="showCreate = true">创建家庭</van-button>
+        <van-button plain block @click="showJoin = true">加入家庭</van-button>
       </div>
 
       <div v-if="families.length > 0" class="flex gap-2 mb-4 overflow-x-auto">
-        <button
+        <van-button
           v-for="f in families"
           :key="f.id"
-          class="px-4 py-2 rounded-card text-sm whitespace-nowrap"
-          :class="selectedFamily?.id === f.id ? 'bg-primary text-white' : 'card !p-2'"
+          size="small"
+          :type="selectedFamily?.id === f.id ? 'primary' : 'default'"
           @click="selectFamily(f)"
-        >{{ f.name }}</button>
+        >{{ f.name }}</van-button>
       </div>
 
-      <div v-if="!families.length" class="text-center py-16 text-gray-400">
-        <p class="text-4xl mb-3">👨‍👩‍👧</p>
-        <p class="text-sm">创建或加入家庭，开始多人协同记账</p>
-      </div>
+      <van-empty v-if="!families.length" description="创建或加入家庭，开始多人协同记账">
+        <template #image>
+          <span class="text-4xl">👨‍👩‍👧</span>
+        </template>
+      </van-empty>
 
       <template v-if="selectedFamily">
         <div class="card mb-4">
-          <div class="flex justify-between items-center">
-            <div>
-              <h3 class="font-bold">{{ selectedFamily.name }}</h3>
-              <p class="text-xs text-gray-400 mt-1">邀请码：{{ selectedFamily.invite_code }}</p>
-            </div>
-            <button class="text-primary text-sm" @click="copyInvite(selectedFamily.invite_code)">复制</button>
-          </div>
+          <van-cell :title="selectedFamily.name" :label="`邀请码：${selectedFamily.invite_code}`">
+            <template #value>
+              <div class="flex gap-1 justify-end">
+                <van-button
+                  v-if="selectedFamily.role === 'admin'"
+                  size="mini"
+                  plain
+                  @click="openRename"
+                >编辑</van-button>
+                <van-button size="mini" type="primary" plain @click="copyInvite(selectedFamily!.invite_code)">
+                  复制
+                </van-button>
+              </div>
+            </template>
+          </van-cell>
         </div>
 
         <div class="card mb-4">
           <h3 class="font-bold text-sm mb-3">成员 ({{ members.length }}/10)</h3>
-          <div class="space-y-3">
-            <div v-for="m in members" :key="m.user_id" class="flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <div class="w-8 h-8 bg-primary/10 rounded-full flex items-center justify-center text-sm">👤</div>
-                <div>
-                  <p class="text-sm font-medium">{{ m.nickname || m.username }}</p>
-                  <p class="text-xs text-gray-400">{{ m.role === 'admin' ? '管理员' : '成员' }}</p>
-                </div>
-              </div>
-              <button
-                v-if="selectedFamily.role === 'admin' && m.role !== 'admin'"
-                class="text-danger text-xs"
-                @click="removeMember(m.user_id)"
-              >移除</button>
-            </div>
-          </div>
+          <van-cell-group :border="false">
+            <van-cell v-for="m in members" :key="m.user_id">
+              <template #icon>
+                <div class="w-8 h-8 bg-primary/10 rounded-full flex items-center justify-center text-sm mr-2">👤</div>
+              </template>
+              <template #title>{{ m.nickname || m.username }}</template>
+              <template #label>{{ m.role === 'admin' ? '管理员' : '成员' }}</template>
+              <template #value>
+                <van-button
+                  v-if="selectedFamily.role === 'admin' && m.role !== 'admin'"
+                  size="mini"
+                  type="danger"
+                  plain
+                  @click="removeMember(m.user_id)"
+                >移除</van-button>
+              </template>
+            </van-cell>
+          </van-cell-group>
         </div>
 
         <div v-if="stats" class="card">
           <h3 class="font-bold text-sm mb-3">本月家庭消费</h3>
           <p class="text-2xl font-bold text-primary mb-4">¥{{ stats.familyTotalExpense.toFixed(2) }}</p>
           <div class="space-y-3">
-            <div v-for="m in stats.memberStats" :key="m.user_id" class="text-sm">
-              <div class="flex justify-between mb-1">
+            <div v-for="m in stats.memberStats" :key="m.user_id">
+              <div class="flex justify-between text-sm mb-1">
                 <span>{{ m.nickname }}</span>
                 <span>个人 ¥{{ Number(m.personal_expense).toFixed(0) }} · 公共 ¥{{ Number(m.family_expense).toFixed(0) }}</span>
               </div>
-              <div class="h-1.5 bg-gray-100 dark:bg-gray-800 rounded-full">
-                <div
-                  class="h-full bg-primary rounded-full"
-                  :style="{ width: `${Math.min(Number(m.personal_expense) / (stats.familyTotalExpense || 1) * 100, 100)}%` }"
-                />
-              </div>
+              <van-progress
+                :percentage="Math.min(Number(m.personal_expense) / (stats.familyTotalExpense || 1) * 100, 100)"
+                color="#36B37E"
+                :show-pivot="false"
+                stroke-width="6"
+              />
             </div>
           </div>
         </div>
       </template>
     </div>
 
-    <div v-if="showCreate" class="fixed inset-0 bg-black/40 z-50 flex items-end" @click.self="showCreate = false">
-      <div class="bg-white dark:bg-gray-900 w-full max-w-lg mx-auto rounded-t-2xl p-6 safe-bottom">
-        <h3 class="font-bold mb-4">创建家庭群组</h3>
-        <input v-model="familyName" class="input-field mb-4" placeholder="家庭名称" />
-        <div class="flex gap-2">
-          <button class="btn-outline flex-1" @click="showCreate = false">取消</button>
-          <button class="btn-primary flex-1" @click="createFamily">创建</button>
-        </div>
+    <van-popup v-model:show="showCreate" position="bottom" round :style="{ padding: '16px' }">
+      <h3 class="font-bold mb-4">创建家庭群组</h3>
+      <van-field v-model="familyName" label="名称" placeholder="家庭名称" />
+      <div class="flex gap-2 mt-4">
+        <van-button block @click="showCreate = false">取消</van-button>
+        <van-button block type="primary" @click="createFamily">创建</van-button>
       </div>
-    </div>
+    </van-popup>
 
-    <div v-if="showJoin" class="fixed inset-0 bg-black/40 z-50 flex items-end" @click.self="showJoin = false">
-      <div class="bg-white dark:bg-gray-900 w-full max-w-lg mx-auto rounded-t-2xl p-6 safe-bottom">
-        <h3 class="font-bold mb-4">加入家庭群组</h3>
-        <input v-model="inviteCode" class="input-field mb-4" placeholder="输入邀请码" />
-        <div class="flex gap-2">
-          <button class="btn-outline flex-1" @click="showJoin = false">取消</button>
-          <button class="btn-primary flex-1" @click="joinFamily">加入</button>
-        </div>
+    <van-popup v-model:show="showJoin" position="bottom" round :style="{ padding: '16px' }">
+      <h3 class="font-bold mb-4">加入家庭群组</h3>
+      <van-field v-model="inviteCode" label="邀请码" placeholder="输入邀请码" />
+      <div class="flex gap-2 mt-4">
+        <van-button block @click="showJoin = false">取消</van-button>
+        <van-button block type="primary" @click="joinFamily">加入</van-button>
       </div>
-    </div>
+    </van-popup>
+
+    <van-dialog v-model:show="showRename" title="编辑家庭名称" show-cancel-button @confirm="saveRename">
+      <van-field v-model="renameName" label="名称" placeholder="家庭名称" class="px-4" />
+    </van-dialog>
   </div>
 </template>

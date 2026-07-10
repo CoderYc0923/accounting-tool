@@ -31,6 +31,7 @@
 - **WHEN** 客户端使用当前公钥加密密码并提交 `POST /api/auth/login`，请求体包含 `username` 与 `encryptedPassword`（Base64）
 - **THEN** 服务端解密得到明文密码
 - **AND** 使用 bcrypt 校验通过后签发 JWT
+- **AND** 成功时返回 JWT token 与用户 profile 字段（与 `GET /api/auth/profile` 一致），客户端无需额外请求 profile 即可完成登录跳转
 - **AND** 响应中不包含密码或密文
 
 #### Scenario: 提交明文密码被拒绝
@@ -54,6 +55,7 @@
 - **WHEN** 客户端提交 `POST /api/auth/register`，包含 `username`、`encryptedPassword` 及可选 `nickname`
 - **THEN** 服务端解密密码并校验长度（≥ 6）
 - **AND** 将 bcrypt 哈希存入数据库，不存储明文或 RSA 密文
+- **AND** 成功时返回 JWT 与完整 profile 字段（与 login 一致）
 
 #### Scenario: 注册提交明文密码被拒绝
 

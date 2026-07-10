@@ -1,0 +1,27 @@
+:root {
+  --van-primary-color: #36B37E;
+  --van-success-color: #00B42A;
+  --van-danger-color: #F53F3F;
+  --van-warning-color: #FF8C38;
+  --van-radius-md: 8px;
+  --van-radius-lg: 12px;
+  --van-tabbar-height: 50px;
+}
+
+.dark {
+  --van-background: #121212;
+  --van-background-2: #1a1a1a;
+  --van-text-color: #e5e7eb;
+  --van-text-color-2: #9ca3af;
+  --van-text-color-3: #6b7280;
+  --van-border-color: #374151;
+  --van-cell-background: #1f2937;
+  --van-tabbar-background: #111827;
+  --van-tabbar-item-text-color: #9ca3af;
+  --van-tabbar-item-active-color: #36B37E;
+  --van-field-input-text-color: #f3f4f6;
+  --van-field-placeholder-text-color: #6b7280;
+  --van-popup-background: #1f2937;
+  --van-dialog-background: #1f2937;
+  --van-action-sheet-item-background: #1f2937;
+}

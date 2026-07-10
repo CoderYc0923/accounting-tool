@@ -1,3 +1,5 @@
+@import './vant-theme.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -16,40 +18,46 @@ body.dark {
   @apply bg-bg-dark text-gray-100;
 }
 
+@layer base {
+  .van-button,
+  .van-field__control {
+    font: inherit;
+  }
+}
+
 @layer components {
   .card {
     @apply bg-white dark:bg-gray-900 rounded-card shadow-card dark:shadow-card-dark p-4;
   }
 
-  .btn-primary {
-    @apply bg-primary text-white rounded-btn px-4 py-2.5 font-medium active:opacity-80 transition-opacity;
-  }
-
-  .btn-outline {
-    @apply border border-gray-200 dark:border-gray-700 rounded-btn px-4 py-2.5 font-medium active:bg-gray-50 dark:active:bg-gray-800 transition-colors;
-  }
-
-  .input-field {
-    @apply w-full border border-gray-200 dark:border-gray-700 dark:bg-gray-800 rounded-btn px-4 py-3 text-base outline-none focus:border-primary transition-colors;
-  }
-
   .page-container {
-    @apply min-h-screen pb-20 px-4 pt-4 max-w-lg mx-auto;
+    @apply px-4 pt-4 max-w-lg mx-auto;
+    min-height: calc(100dvh - var(--van-tabbar-height, 50px) - env(safe-area-inset-bottom, 0px));
+    min-height: calc(100vh - var(--van-tabbar-height, 50px) - env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--van-tabbar-height, 50px) + env(safe-area-inset-bottom, 0px) + 16px);
   }
 
-  .risk-normal {
-    @apply bg-primary/10 text-primary;
+  .van-swipe-cell {
+    overflow: hidden;
   }
 
-  .risk-warning {
-    @apply bg-warning/10 text-warning;
+  .swipe-delete-btn.van-button--danger {
+    background: var(--van-danger-color) !important;
+    color: #fff !important;
+    border: none;
   }
+}
 
-  .risk-danger {
-    @apply bg-danger/10 text-danger;
-  }
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0);
 }
 
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+/** 全屏页（含 TabBar）可用高度 */
+.h-screen-tabbar {
+  height: calc(100dvh - var(--van-tabbar-height, 50px) - env(safe-area-inset-bottom, 0px));
+  height: calc(100vh - var(--van-tabbar-height, 50px) - env(safe-area-inset-bottom, 0px));
 }

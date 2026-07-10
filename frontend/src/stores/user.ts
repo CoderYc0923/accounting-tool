@@ -32,17 +32,23 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem('token');
   }
 
-  async function fetchProfile() {
-    const { data } = await authApi.getProfile();
+  function applyProfile(data: UserProfile) {
     profile.value = data;
     if (data.theme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');
     }
-    if (data.privacy_lock_enabled) {
-      locked.value = true;
-    }
+    locked.value = !!data.privacy_lock_enabled;
+  }
+
+  function setProfile(data: UserProfile) {
+    applyProfile(data);
+  }
+
+  async function fetchProfile() {
+    const { data } = await authApi.getProfile();
+    applyProfile(data);
     return data;
   }
 
@@ -56,7 +62,18 @@ export const useUserStore = defineStore('user', () => {
     await updateProfile({ theme: newTheme } as Partial<UserProfile>);
   }
 
-  return { token, profile, locked, isLoggedIn, setToken, logout, fetchProfile, updateProfile, toggleTheme };
+  return {
+    token,
+    profile,
+    locked,
+    isLoggedIn,
+    setToken,
+    setProfile,
+    logout,
+    fetchProfile,
+    updateProfile,
+    toggleTheme,
+  };
 });
 
 export const useThemeStore = defineStore('theme', () => {

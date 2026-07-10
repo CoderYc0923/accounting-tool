@@ -85,7 +85,16 @@ Archive a completed change in the experimental workflow.
    mv "<changeRoot>" "<planningHome.changesDir>/archive/YYYY-MM-DD-<name>"
    ```
 
-6. **Display summary**
+6. **Update requirements archive (team docs)**
+
+   After moving the OpenSpec directory, sync the human-readable requirements archive:
+
+   - Copy `docs/requirements/_TEMPLATE.md` → `docs/requirements/changes/YYYY-MM-DD-<name>.md`
+   - Fill from archived `proposal.md` and `tasks.md` (see `docs/requirements/PROCESS.md`)
+   - Insert a new row at the top of `docs/requirements/INDEX.md`
+   - Commit together with the archive move
+
+7. **Display summary**
 
    Show archive completion summary including:
    - Change name
@@ -103,6 +112,7 @@ Archive a completed change in the experimental workflow.
 **Schema:** <schema-name>
 **Archived to:** the archive path derived from `planningHome.changesDir`/YYYY-MM-DD-<name>/
 **Specs:** ✓ Synced to main specs (or "No delta specs" or "Sync skipped")
+**Requirements doc:** ✓ Updated docs/requirements/ (or "Skipped — remind user to update INDEX")
 
 All artifacts complete. All tasks complete.
 ```

@@ -1,3 +1,8 @@
+/**
+ * HTTP 访问日志中间件（pino-http）。
+ * 记录 method、url、status、耗时；响应头回写 X-Request-Id 便于前后端联调。
+ * Authorization 头在日志中脱敏。
+ */
 import { randomUUID } from 'crypto';
 import pinoHttp from 'pino-http';
 import type { IncomingMessage, ServerResponse } from 'http';

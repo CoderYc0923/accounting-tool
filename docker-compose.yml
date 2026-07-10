@@ -1,5 +1,5 @@
-# 本地混合开发：仅启动 MySQL。backend / frontend 在宿主机 npm run dev。
-# 测试/生产全栈部署见后续 docker-compose.test.yml（另开变更）。
+# 本地混合开发：MySQL + 可选 Chroma。backend / frontend 在宿主机 npm run dev。
+# 测试/生产全栈部署见 docker-compose.prod.yml。
 services:
   db:
     image: mysql:8.0
@@ -19,5 +19,18 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
 
+  chromadb:
+    image: chromadb/chroma:0.6.3
+    container_name: accounting-tool-chromadb
+    restart: unless-stopped
+    ports:
+      - 8000:8000
+    volumes:
+      - accounting_tool_chroma:/chroma/chroma
+    environment:
+      IS_PERSISTENT: 'TRUE'
+      ANONYMIZED_TELEMETRY: 'FALSE'
+
 volumes:
   accounting_tool_db:
+  accounting_tool_chroma:

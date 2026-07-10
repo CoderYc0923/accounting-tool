@@ -6,6 +6,7 @@ datasource db {
   provider = "mysql"
 }
 
+/// AI 学习规则：用户关键词 → 类目映射（详见 database/SCHEMA.md）
 model ai_learning_rules {
   id          String     @id @db.VarChar(36)
   user_id     String     @db.VarChar(36)
@@ -21,6 +22,63 @@ model ai_learning_rules {
   @@index([user_id, keyword], map: "idx_ai_rules_user")
 }
 
+/// AI 对话会话
+model ai_chat_sessions {
+  id               String                    @id @db.VarChar(36)
+  user_id          String                    @db.VarChar(36)
+  title            String?                   @default("新对话") @db.VarChar(200)
+  context_type     ai_chat_context_type?     @default(general)
+  context_json     Json?
+  created_at       DateTime?                 @default(now()) @db.Timestamp(0)
+  updated_at       DateTime?                 @default(now()) @db.Timestamp(0)
+  users            users                     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "ai_chat_sessions_ibfk_1")
+  ai_chat_messages ai_chat_messages[]
+
+  @@index([user_id, updated_at], map: "idx_ai_sessions_user")
+}
+
+/// AI 对话消息
+model ai_chat_messages {
+  id               String              @id @db.VarChar(36)
+  session_id       String              @db.VarChar(36)
+  role             ai_chat_message_role
+  content          String              @db.Text
+  tool_calls       Json?
+  created_at       DateTime?           @default(now()) @db.Timestamp(0)
+  ai_chat_sessions ai_chat_sessions    @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "ai_chat_messages_ibfk_1")
+
+  @@index([session_id, created_at], map: "idx_ai_messages_session")
+}
+
+/// AI 报告摘要
+model ai_report_summaries {
+  id           String    @id @db.VarChar(36)
+  user_id      String    @db.VarChar(36)
+  period       String    @db.VarChar(20)
+  summary_text String    @db.Text
+  report_json  Json
+  created_at   DateTime? @default(now()) @db.Timestamp(0)
+  users        users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "ai_report_summaries_ibfk_1")
+
+  @@index([user_id, period], map: "idx_ai_reports_user")
+}
+
+/// 用户 BYOK LLM 凭证
+model user_llm_credentials {
+  id            String                    @id @db.VarChar(36)
+  user_id       String                    @db.VarChar(36)
+  provider      user_llm_provider         @default(deepseek)
+  encrypted_key String                    @db.Text
+  key_hint      String                    @db.VarChar(20)
+  created_at    DateTime?                 @default(now()) @db.Timestamp(0)
+  updated_at    DateTime?                 @default(now()) @db.Timestamp(0)
+  users         users                     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "user_llm_credentials_ibfk_1")
+
+  @@unique([user_id, provider], map: "uk_user_provider")
+  @@index([user_id], map: "idx_llm_credentials_user")
+}
+
+/// 用户数据 JSON 备份快照
 model backups {
   id         String    @id @db.VarChar(36)
   user_id    String    @db.VarChar(36)
@@ -31,6 +89,7 @@ model backups {
   @@index([user_id], map: "user_id")
 }
 
+/// 月度预算：个人总预算 / 类目细分 / 家庭预算
 model budgets {
   id          String      @id @db.VarChar(36)
   user_id     String?     @db.VarChar(36)
@@ -48,6 +107,7 @@ model budgets {
   @@index([user_id, month], map: "idx_budgets_user_month")
 }
 
+/// 收支类目：二级树，系统预设 + 用户自定义
 model categories {
   id                String              @id @db.VarChar(36)
   user_id           String?             @db.VarChar(36)
@@ -70,6 +130,7 @@ model categories {
   @@index([user_id], map: "user_id")
 }
 
+/// 家庭群组：邀请码、管理员
 model families {
   id             String           @id @db.VarChar(36)
   name           String           @db.VarChar(100)
@@ -85,6 +146,7 @@ model families {
   @@index([admin_id], map: "admin_id")
 }
 
+/// 家庭成员：用户与家庭多对多
 model family_members {
   id        String               @id @db.VarChar(36)
   family_id String               @db.VarChar(36)
@@ -98,6 +160,7 @@ model family_members {
   @@index([user_id], map: "user_id")
 }
 
+/// 账单：核心收支记录，软删除 deleted_at
 model transactions {
   id               String              @id @db.VarChar(36)
   user_id          String              @db.VarChar(36)
@@ -119,8 +182,10 @@ model transactions {
   @@index([category_id], map: "category_id")
   @@index([family_id], map: "idx_transactions_family")
   @@index([user_id, transaction_date], map: "idx_transactions_user_date")
+  @@index([user_id, deleted_at, transaction_date], map: "idx_transactions_user_deleted_date")
 }
 
+/// 用户：账号、资料与偏好（详见 database/SCHEMA.md）
 model users {
   id                     String              @id @db.VarChar(36)
   username               String              @unique(map: "username") @db.VarChar(50)
@@ -134,15 +199,36 @@ model users {
   privacy_lock_hash      String?             @db.VarChar(255)
   theme                  String?             @default("light") @db.VarChar(10)
   ai_model_primary       String?             @default("glm-4-flash") @db.VarChar(50)
+  ai_always_confirm_record Boolean?          @default(false)
   created_at             DateTime?           @default(now()) @db.Timestamp(0)
   updated_at             DateTime?           @default(now()) @db.Timestamp(0)
+  ai_chat_sessions       ai_chat_sessions[]
   ai_learning_rules      ai_learning_rules[]
+  ai_report_summaries    ai_report_summaries[]
   backups                backups[]
   budgets                budgets[]
   categories             categories[]
   families               families[]
   family_members         family_members[]
   transactions           transactions[]
+  user_llm_credentials   user_llm_credentials[]
+}
+
+enum ai_chat_context_type {
+  general
+  report
+  budget
+}
+
+enum ai_chat_message_role {
+  user
+  assistant
+  system
+  tool
+}
+
+enum user_llm_provider {
+  deepseek
 }
 
 enum family_members_role {

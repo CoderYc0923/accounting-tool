@@ -1,3 +1,7 @@
+/**
+ * 启动时写入系统预设类目（见 config/categories.ts）。
+ * 若已有 is_system 记录则跳过，保证幂等。
+ */
 import { v4 as uuidv4 } from 'uuid';
 import prisma from '../config/db.js';
 import { SYSTEM_CATEGORIES } from '../config/categories.js';
@@ -38,5 +42,5 @@ export async function initSystemCategories() {
       });
     }
   }
-  logger.info('系统类目初始化完成');
+  logger.info('System categories initialized');
 }

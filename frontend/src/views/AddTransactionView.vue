@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, computed } from 'vue';
 import { useRouter } from 'vue-router';
+import { showToast } from 'vant';
 import AppHeader from '@/components/AppHeader.vue';
 import { transactionApi, categoryApi } from '@/api';
 
@@ -23,15 +24,18 @@ interface ParsedResult {
 }
 
 const router = useRouter();
-const mode = ref<'quick' | 'manual'>('quick');
+const mode = ref('quick');
 const text = ref('');
 const parsing = ref(false);
 const parsed = ref<ParsedResult | null>(null);
 const categories = ref<Category[]>([]);
 const saving = ref(false);
+const showCategoryPicker = ref(false);
+const showDatePicker = ref(false);
+const datePickerValue = ref<string[]>([]);
 
 const form = ref({
-  amount: 0,
+  amount: '',
   categoryId: '',
   type: 'expense',
   note: '',
@@ -44,6 +48,17 @@ onMounted(async () => {
   categories.value = data.filter((c: Category) => c.parent_id);
 });
 
+const leafCategories = computed(() => categories.value.filter((c) => c.parent_id));
+
+const categoryLabel = computed(() => {
+  const cat = leafCategories.value.find((c) => c.id === form.value.categoryId);
+  return cat ? `${cat.icon} ${cat.name}` : '';
+});
+
+const categoryPickerColumns = computed(() =>
+  leafCategories.value.map((c) => ({ text: `${c.icon} ${c.name}`, value: c.id })),
+);
+
 async function parseText() {
   if (!text.value.trim()) return;
   parsing.value = true;
@@ -51,7 +66,7 @@ async function parseText() {
     const { data } = await transactionApi.parse(text.value);
     parsed.value = data;
     form.value = {
-      amount: data.amount,
+      amount: String(data.amount),
       categoryId: data.categoryId || '',
       type: data.type,
       note: data.note,
@@ -65,14 +80,39 @@ async function parseText() {
   }
 }
 
+function onCategoryConfirm({ selectedOptions }: { selectedOptions: { value: string }[] }) {
+  form.value.categoryId = selectedOptions[0]?.value ?? '';
+  showCategoryPicker.value = false;
+}
+
+function openDatePicker() {
+  datePickerValue.value = form.value.transactionDate.split('-');
+  showDatePicker.value = true;
+}
+
+function onDateConfirm({ selectedValues }: { selectedValues: string[] }) {
+  form.value.transactionDate = selectedValues.join('-');
+  showDatePicker.value = false;
+}
+
 async function save() {
-  if (!form.value.amount || !form.value.categoryId) return;
+  const amount = Number(form.value.amount);
+  if (!amount || !form.value.categoryId) {
+    showToast('请填写金额并选择类目');
+    return;
+  }
   saving.value = true;
   try {
     await transactionApi.create({
-      ...form.value,
+      amount,
+      categoryId: form.value.categoryId,
+      type: form.value.type,
+      note: form.value.note,
+      transactionDate: form.value.transactionDate,
+      scope: form.value.scope,
       learnKeyword: form.value.note.slice(0, 20),
     });
+    showToast('记账成功');
     router.push('/');
   } catch {
     /* error handled */
@@ -80,113 +120,122 @@ async function save() {
     saving.value = false;
   }
 }
-
-const leafCategories = () => categories.value.filter((c) => c.parent_id);
 </script>
 
 <template>
   <div>
     <AppHeader title="记账" />
     <div class="page-container !pt-2">
-      <div class="flex mb-4 bg-gray-100 dark:bg-gray-800 rounded-btn p-1">
-        <button
-          class="flex-1 py-2 rounded-btn text-sm font-medium"
-          :class="mode === 'quick' ? 'bg-white dark:bg-gray-700 shadow-sm' : ''"
-          @click="mode = 'quick'"
-        >⚡ 极速记账</button>
-        <button
-          class="flex-1 py-2 rounded-btn text-sm font-medium"
-          :class="mode === 'manual' ? 'bg-white dark:bg-gray-700 shadow-sm' : ''"
-          @click="mode = 'manual'"
-        >✏️ 手动补录</button>
-      </div>
+      <van-tabs v-model:active="mode" shrink animated class="mb-4">
+        <van-tab title="⚡ 极速记账" name="quick" />
+        <van-tab title="✏️ 手动补录" name="manual" />
+      </van-tabs>
 
-      <!-- 极速记账 -->
       <div v-if="mode === 'quick'" class="space-y-4">
         <div class="card">
-          <label class="text-sm text-gray-500 mb-2 block">输入消费文本，AI 自动识别</label>
-          <textarea
+          <p class="text-sm text-gray-500 mb-2">输入消费文本，AI 自动识别</p>
+          <van-field
             v-model="text"
-            class="input-field min-h-[80px] resize-none"
+            type="textarea"
+            rows="3"
+            autosize
             placeholder="例如：奶茶18元、地铁6元、午餐35"
-            @keyup.enter="parseText"
           />
-          <button class="btn-primary w-full mt-3" :disabled="parsing" @click="parseText">
-            {{ parsing ? 'AI识别中...' : '🤖 AI 智能识别' }}
-          </button>
+          <van-button
+            type="primary"
+            block
+            round
+            class="!mt-3"
+            :loading="parsing"
+            @click="parseText"
+          >
+            🤖 AI 智能识别
+          </van-button>
         </div>
 
         <div v-if="parsed" class="card border-2 border-primary/30">
           <h3 class="font-bold text-sm mb-3 text-primary">AI 识别结果</h3>
-          <div class="grid grid-cols-2 gap-3 text-sm">
-            <div>
-              <span class="text-gray-500">金额</span>
-              <p class="font-bold text-lg">¥{{ parsed.amount }}</p>
-            </div>
-            <div>
-              <span class="text-gray-500">类目</span>
-              <p class="font-medium">{{ parsed.categoryName }}</p>
-            </div>
-            <div>
-              <span class="text-gray-500">类型</span>
-              <p>{{ parsed.type === 'income' ? '收入' : '支出' }}</p>
-            </div>
-            <div>
-              <span class="text-gray-500">日期</span>
-              <p>{{ parsed.transactionDate }}</p>
-            </div>
-          </div>
-          <p v-if="parsed.note" class="text-sm text-gray-500 mt-2">备注：{{ parsed.note }}</p>
+          <van-cell-group :border="false">
+            <van-cell title="金额" :value="`¥${parsed.amount}`" />
+            <van-cell title="类目" :value="parsed.categoryName" />
+            <van-cell title="类型" :value="parsed.type === 'income' ? '收入' : '支出'" />
+            <van-cell title="日期" :value="parsed.transactionDate" />
+            <van-cell v-if="parsed.note" title="备注" :value="parsed.note" />
+          </van-cell-group>
         </div>
       </div>
 
-      <!-- 手动补录 / 编辑表单 -->
-      <div class="card space-y-4 mt-4">
-        <div>
-          <label class="text-sm text-gray-500 mb-1 block">类型</label>
-          <div class="flex gap-2">
-            <button
-              class="flex-1 py-2 rounded-btn text-sm font-medium border"
-              :class="form.type === 'expense' ? 'border-expense bg-expense/5 text-expense' : 'border-gray-200 dark:border-gray-700'"
-              @click="form.type = 'expense'"
-            >支出</button>
-            <button
-              class="flex-1 py-2 rounded-btn text-sm font-medium border"
-              :class="form.type === 'income' ? 'border-income bg-income/5 text-income' : 'border-gray-200 dark:border-gray-700'"
-              @click="form.type = 'income'"
-            >收入</button>
-          </div>
-        </div>
+      <div class="card space-y-1 mt-4">
+        <van-cell title="类型">
+          <template #value>
+            <van-radio-group v-model="form.type" direction="horizontal">
+              <van-radio name="expense">支出</van-radio>
+              <van-radio name="income">收入</van-radio>
+            </van-radio-group>
+          </template>
+        </van-cell>
 
-        <div>
-          <label class="text-sm text-gray-500 mb-1 block">金额</label>
-          <input v-model.number="form.amount" type="number" step="0.01" class="input-field text-2xl font-bold" placeholder="0.00" />
-        </div>
+        <van-field
+          v-model="form.amount"
+          type="number"
+          label="金额"
+          placeholder="0.00"
+          input-align="right"
+        />
 
-        <div>
-          <label class="text-sm text-gray-500 mb-1 block">类目</label>
-          <select v-model="form.categoryId" class="input-field">
-            <option value="">选择类目</option>
-            <option v-for="cat in leafCategories()" :key="cat.id" :value="cat.id">
-              {{ cat.icon }} {{ cat.name }}
-            </option>
-          </select>
-        </div>
+        <van-field
+          :model-value="categoryLabel"
+          is-link
+          readonly
+          label="类目"
+          placeholder="选择类目"
+          @click="showCategoryPicker = true"
+        />
 
-        <div>
-          <label class="text-sm text-gray-500 mb-1 block">日期</label>
-          <input v-model="form.transactionDate" type="date" class="input-field" />
-        </div>
+        <van-field
+          :model-value="form.transactionDate"
+          is-link
+          readonly
+          label="日期"
+          @click="openDatePicker"
+        />
 
-        <div>
-          <label class="text-sm text-gray-500 mb-1 block">备注</label>
-          <input v-model="form.note" class="input-field" placeholder="添加备注" />
-        </div>
+        <van-field
+          v-model="form.note"
+          label="备注"
+          placeholder="添加备注"
+          clearable
+        />
 
-        <button class="btn-primary w-full text-lg py-3" :disabled="saving" @click="save">
-          {{ saving ? '保存中...' : '确认记账' }}
-        </button>
+        <van-button
+          type="primary"
+          block
+          round
+          size="large"
+          class="!mt-4"
+          :loading="saving"
+          @click="save"
+        >
+          确认记账
+        </van-button>
       </div>
     </div>
+
+    <van-popup v-model:show="showCategoryPicker" position="bottom" round>
+      <van-picker
+        :columns="categoryPickerColumns"
+        @confirm="onCategoryConfirm"
+        @cancel="showCategoryPicker = false"
+      />
+    </van-popup>
+
+    <van-popup v-model:show="showDatePicker" position="bottom" round>
+      <van-date-picker
+        v-model="datePickerValue"
+        title="选择日期"
+        @confirm="onDateConfirm"
+        @cancel="showDatePicker = false"
+      />
+    </van-popup>
   </div>
 </template>

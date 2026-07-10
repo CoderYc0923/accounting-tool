@@ -1,0 +1,37 @@
+---
+description: 生产安全与 API 性能规范 — 新功能开发必须遵守
+globs: backend/**/*.ts, frontend/src/**/*
+alwaysApply: false
+---
+
+# 生产标准（enterprise-production-foundation）
+
+新 API / 页面开发 MUST 遵守以下规范。完整 spec 见 `openspec/changes/enterprise-production-foundation/specs/`。
+
+## 安全（production-security）
+
+- 新 API 必须：`authMiddleware` + zod 输入校验 + 资源归属校验
+- 禁止：raw SQL 字符串拼接、明文密码、硬编码 secret、`JWT_SECRET` 回退默认值
+- 写操作返回 404（非 403）当资源不属于当前用户，避免 IDOR 信息泄露
+- 敏感路由（login/register）已有 rate limit，新认证端点需同样限流
+
+## 性能（api-performance）
+
+- 列表接口必须分页（page/pageSize/total/data）
+- 单接口 SQL ≤ 3 条（超出须在注释说明）
+- 日期范围查询用 `>= start AND < end`，禁止 WHERE 中对列使用 `DATE_FORMAT()`
+- 前端新页面必须路由懒加载；生产构建使用 manualChunks
+
+## 部署（production-deployment）
+
+- 生产使用 `docker-compose.prod.yml`，环境变量参考 `.env.production.example`
+
+## 数据库（database-schema-documentation）
+
+修改表结构、索引或枚举时 **MUST 同步三处**：
+
+- `database/schema.sql`（Docker 初始化 DDL）
+- `backend/prisma/schema.prisma`（`@@index` / `@@unique` / model 字段）
+- `database/SCHEMA.md`（文档与索引说明）
+
+已有非空库须另写 `database/migrations/*.sql`。OpenSpec 涉及 database/ 的 change，tasks 须含「Prisma 已同步」验证项。
